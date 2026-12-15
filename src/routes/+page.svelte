@@ -81,15 +81,13 @@
   }
 </script>
 
-<main class="container">
-  <header class="app-header">
-    <div class="brand-title">
-      <div class="logo-box">
-        <img src={resolve('/whitman-college.svg')} alt="Whitman College" class="header-logo" />
-      </div>
+<header class="site-header">
+  <div class="header-inner">
+    <div class="brand">
+      <img src={resolve('/whitman-college.svg')} alt="Whitman College" class="header-logo" />
       <h1>CMS Image Processor</h1>
     </div>
-    
+
     {#if batch.images.length > 0}
       <div class="actions">
         <button onclick={clearBatch} class="btn-clear" disabled={isProcessing}>Start Over</button>
@@ -104,8 +102,22 @@
         </button>
       </div>
     {/if}
-  </header>
+  </div>
+</header>
 
+{#if batch.images.length === 0}
+  <section class="intro">
+    <div class="intro-inner">
+      <h2>Prepare Images for the Web</h2>
+      <p>
+        Shrink, crop, rotate and convert up to 100 images at once, then download them ready for
+        the CMS.
+      </p>
+    </div>
+  </section>
+{/if}
+
+<main class="container">
   {#if batch.images.length === 0}
     <Dropzone />
   {:else}
@@ -131,7 +143,7 @@
 {/if}
 
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Lora:wght@400;700&family=Montserrat:wght@400;500;600;700&display=swap');
+  @import url('https://fonts.googleapis.com/css2?family=Lora:wght@400;600;700&family=Montserrat:wght@400;500;600;700&display=swap');
 
   :global(body) {
     margin: 0;
@@ -143,66 +155,116 @@
     font-family: 'Lora', Georgia, serif;
   }
 
+  .site-header {
+    background: #002868;
+    color: #ffffff;
+  }
+  .header-inner,
+  .intro-inner,
   .container {
-    max-width: 1400px;
+    box-sizing: border-box;
+    max-width: 1448px;
     margin: 0 auto;
     padding: 24px;
   }
-  .app-header {
+  .header-inner {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 24px;
+    gap: 12px 24px;
+    min-height: 80px;
+    padding-block: 16px;
   }
-  .brand-title {
+  .brand {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 16px;
-  }
-  .logo-box {
-    background-color: #002868;
-    padding: 8px 12px;
-    border-radius: 6px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    gap: 8px 20px;
   }
   .header-logo {
-    height: 20px; 
-    width: auto;
+    width: 288px;
+    max-width: 100%;
+    height: auto;
     display: block;
   }
   h1 {
-    color: #0f172a;
     margin: 0;
+    padding-left: 20px;
+    border-left: 1px solid #ffffff;
+    font-size: 1.25rem;
+    font-weight: 600;
+    line-height: 48px;
+    color: #ffffff;
   }
+
+  .intro {
+    background: #002868 url('$lib/assets/header-lines.svg') top center / cover;
+    color: #ffffff;
+  }
+  .intro-inner {
+    padding-block: 48px 56px;
+  }
+  .intro h2 {
+    margin: 0 0 16px;
+    font-size: clamp(2rem, 4vw, 3rem);
+    font-weight: 600;
+    line-height: 1.2;
+    color: #ffffff;
+  }
+  .intro p {
+    max-width: 720px;
+    margin: 0;
+    font-size: 1.125rem;
+    line-height: 1.6;
+  }
+
   .actions {
     display: flex;
     gap: 12px;
   }
-  .btn-clear {
-    background: white;
-    color: #ef4444;
-    border: 1px solid #fca5a5;
-    padding: 8px 16px;
+  .actions button {
+    padding: 10px 20px;
+    border: 1px solid #ffc627;
     border-radius: 6px;
-    cursor: pointer;
+    font: inherit;
+    font-size: 0.875rem;
     font-weight: 600;
+    cursor: pointer;
+  }
+  .actions button:focus-visible {
+    outline: 3px solid #ffffff;
+    outline-offset: 2px;
+  }
+  .actions .btn-clear {
+    border-color: #ffffff;
+    background: transparent;
+    color: #ffffff;
+  }
+  .btn-clear:hover {
+    background: rgba(255, 255, 255, 0.15);
   }
   .btn-primary {
-    background: #002868; 
-    color: white;
-    border: none;
-    padding: 8px 24px;
-    border-radius: 6px;
-    cursor: pointer;
-    font-weight: 600;
+    background: #ffc627;
+    color: #010e30;
+    font-variant-numeric: tabular-nums;
   }
   .btn-primary:hover {
-    background: #010E30;
+    background: #ffd65c;
   }
-  .btn-primary:disabled {
+  .actions button:disabled {
     opacity: 0.7;
     cursor: progress;
+  }
+
+  @media (max-width: 640px) {
+    .header-logo {
+      width: 220px;
+    }
+    h1 {
+      padding-left: 0;
+      border-left: none;
+      line-height: 1.3;
+    }
   }
 </style>
