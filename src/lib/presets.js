@@ -1,5 +1,8 @@
 // src/lib/presets.js
 
+// Larger files still export, but the app warns about them
+export const CMS_MAX_KB = 780;
+
 export const PRESET_GROUPS = {
   "Story Detail": [
     { id: 'story-detail-thumb', label: 'Thumbnail', width: 750, height: 600, aspect: 750 / 600, type: 'fixed', minKB: 50, maxKB: 200 },

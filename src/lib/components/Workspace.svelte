@@ -1,7 +1,7 @@
 <script>
-  import { file } from "jszip";
   import { batch, releaseImage, rotateImage } from "../batchState.svelte.js";
   import {
+    CMS_MAX_KB,
     PRESET_GROUPS,
     getPresetById,
     COMMON_RATIOS,
@@ -142,7 +142,7 @@
 
   let indicatorColor = $derived(() => {
     if (estimatedKB === 0) return "#cbd5e1";
-    if (estimatedKB > 780) return "#ef4444";
+    if (estimatedKB > CMS_MAX_KB) return "#ef4444";
     if (estimatedKB > currentPreset.maxKB) return "#eab308";
     if (estimatedKB < currentPreset.minKB) return "#3b82f6";
     return "#22c55e";
@@ -637,7 +637,12 @@
             (original size)
           {/if} |
         {/if}
-        CMS Max: 780 KB
+        CMS Max: {CMS_MAX_KB} KB
+      </span>
+      <span class="size-warning" role="status">
+        {#if !isEstimating && estimatedKB > CMS_MAX_KB}
+          <span aria-hidden="true">⚠</span> Over the CMS limit
+        {/if}
       </span>
     </div>
 
@@ -999,6 +1004,11 @@
   .indicator-text {
     font-size: 0.75rem;
     color: #333333;
+  }
+  .size-warning {
+    font-size: 0.815rem;
+    font-weight: 600;
+    color: #b91c1c;
   }
   .aspect-pill {
     background-color: #002868;

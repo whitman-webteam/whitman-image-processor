@@ -1,9 +1,10 @@
 <script>
   import Dropzone from '$lib/components/Dropzone.svelte';
   import Workspace from '$lib/components/Workspace.svelte';
+  import OversizeDialog from '$lib/components/OversizeDialog.svelte';
   import { batch, clearBatch } from '$lib/batchState.svelte.js';
-  import { downloadBatchZip } from '$lib/processor.js';
-  import { getPresetById, parseShrinkId } from '$lib/presets.js';
+  import { processBatch, downloadFiles } from '$lib/processor.js';
+  import { CMS_MAX_KB, getPresetById, parseShrinkId } from '$lib/presets.js';
   import { resolve } from '$app/paths';
 
   let isProcessing = $state(false);
@@ -28,19 +29,36 @@
     return getPresetById(pId);
   }
 
+  /** @type {{ number: number, name: string, blob: Blob }[]} */
+  let processedFiles = $state.raw([]);
+  let oversizeFiles = $derived(
+    processedFiles.filter((file) => file.blob.size > CMS_MAX_KB * 1024)
+  );
+
   async function handleProcess() {
-      isProcessing = true;
-      try {
-        await downloadBatchZip(
-          [...batch.images], // Copy, so removing an image mid-export can't skip others
-          batch.exportFormat, 
-          batch.exportQuality, 
-          resolveDynamicPreset // Pass our wrapper instead
-        );
-      } finally {
-        isProcessing = false;
+    isProcessing = true;
+    try {
+      const files = await processBatch(
+        [...batch.images], // Copy, so removing an image mid-export can't skip others
+        batch.exportFormat,
+        batch.exportQuality,
+        resolveDynamicPreset // Pass our wrapper instead
+      );
+      if (files.some((file) => file.blob.size > CMS_MAX_KB * 1024)) {
+        processedFiles = files; // Opens the warning, which decides what happens next
+      } else {
+        await downloadFiles(files);
       }
+    } finally {
+      isProcessing = false;
     }
+  }
+
+  function downloadAnyway() {
+    const files = processedFiles;
+    processedFiles = [];
+    downloadFiles(files);
+  }
 </script>
 
 <main class="container">
@@ -74,6 +92,15 @@
     <Workspace />
   {/if}
 </main>
+
+{#if oversizeFiles.length > 0}
+  <OversizeDialog
+    files={oversizeFiles}
+    total={processedFiles.length}
+    onDownload={downloadAnyway}
+    onCancel={() => (processedFiles = [])}
+  />
+{/if}
 
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Lora:wght@400;700&family=Montserrat:wght@400;500;600;700&display=swap');
