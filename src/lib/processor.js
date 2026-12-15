@@ -1,7 +1,8 @@
 // src/lib/processor.js
 import Pica from 'pica';
 import JSZip from 'jszip';
-import { shrinkToFit } from './presets.js';
+import { centerCrop, shrinkToFit } from './presets.js';
+import { processInWorker } from './imageWorkers.js';
 
 const pica = Pica();
 const MAX_BYTES = 780 * 1024; // Strict CMS limit
@@ -31,33 +32,48 @@ function downloadSingleFile(blob, filename) {
  * @param {any} preset 
  * @param {string} format 
  * @param {number} quality 
+ * @param {() => boolean} [isStale] Lets a queued job be skipped if its result is no longer needed
  */
-export async function processSingleImage(imageObj, preset, format, quality) {
-  console.log("🛠️ [3] Inside processSingleImage. Crop coords:", imageObj.cropCoordinates);
-  
-  // Shrink mode uses the whole image, so it doesn't need crop coordinates
-  const isShrink = preset.type === 'shrink';
+export async function processSingleImage(imageObj, preset, format, quality, isStale) {
+  if (imageObj.status === 'error') return null;
 
-  if (!isShrink && !imageObj.cropCoordinates) {
-    console.warn("⚠️ ABORTING: cropCoordinates is null!");
-    return null;
-  }
+  const isShrink = preset.type === 'shrink';
 
   const mimeType = format.startsWith('image/') ? format : `image/${format}`;
   let currentQuality = quality > 1 ? quality / 100 : quality;
 
-  const img = new Image();
-  img.src = imageObj.objectUrl;
-  await new Promise(r => img.onload = r);
-  console.log("🛠️ [4] Image loaded into memory. Native size:", img.width, "x", img.height);
-
+  // Shrink uses the whole image. Images that were never opened in the editor
+  // have no crop yet, so they get the same centered crop the editor starts with.
+  const { nativeWidth, nativeHeight } = imageObj;
   const { x, y, width, height } = isShrink
-    ? { x: 0, y: 0, width: img.naturalWidth, height: img.naturalHeight }
-    : imageObj.cropCoordinates;
+    ? { x: 0, y: 0, width: nativeWidth, height: nativeHeight }
+    : (imageObj.cropCoordinates ??
+      centerCrop(nativeWidth, nativeHeight, preset.width / preset.height));
 
   const target = isShrink
     ? shrinkToFit(width, height, preset.maxWidth, preset.maxHeight)
     : preset;
+
+  try {
+    return await processInWorker(
+      {
+        imageId: imageObj.id,
+        file: imageObj.file,
+        crop: { x, y, width, height },
+        target: { width: target.width, height: target.height },
+        mimeType,
+        quality: currentQuality
+      },
+      isStale
+    );
+  } catch (err) {
+    console.warn('Background processing failed, using the main thread instead:', err);
+  }
+
+  const img = new Image();
+  img.src = imageObj.objectUrl;
+  await img.decode();
+
   
   const cropCanvas = document.createElement('canvas');
   cropCanvas.width = width;
@@ -70,18 +86,14 @@ export async function processSingleImage(imageObj, preset, format, quality) {
   targetCanvas.width = target.width;
   targetCanvas.height = target.height;
   
-  console.log("🛠️ [5] Resizing with Pica...");
   await pica.resize(cropCanvas, targetCanvas, {
     unsharpAmount: 80,
     unsharpRadius: 0.6,
     unsharpThreshold: 2
   });
   
-  console.log(`🛠️ [6] Converting to Blob... Format: ${mimeType}, Quality: ${currentQuality}`);
   let blob = await pica.toBlob(targetCanvas, mimeType, currentQuality);
   
-  console.log(`🛠️ [6.5] Raw Blob size from Pica: ${blob.size} bytes`);
-
   // Bypassing the MAX_BYTES loop for testing unless MAX_BYTES is strictly defined above
   
   return blob;

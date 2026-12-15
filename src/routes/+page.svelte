@@ -7,6 +7,10 @@
   import { resolve } from '$app/paths';
 
   let isProcessing = $state(false);
+  let loadedCount = $derived(
+    batch.images.filter((img) => img.status === 'ready' || img.status === 'error').length
+  );
+  let isLoading = $derived(loadedCount < batch.images.length);
 
   // Wrapper to safely decode our new custom and ratio IDs for the processor
   function resolveDynamicPreset(pId) {
@@ -26,13 +30,16 @@
 
   async function handleProcess() {
       isProcessing = true;
-      await downloadBatchZip(
-        batch.images, 
-        batch.exportFormat, 
-        batch.exportQuality, 
-        resolveDynamicPreset // Pass our wrapper instead
-      );
-      isProcessing = false;
+      try {
+        await downloadBatchZip(
+          [...batch.images], // Copy, so removing an image mid-export can't skip others
+          batch.exportFormat, 
+          batch.exportQuality, 
+          resolveDynamicPreset // Pass our wrapper instead
+        );
+      } finally {
+        isProcessing = false;
+      }
     }
 </script>
 
@@ -48,8 +55,14 @@
     {#if batch.images.length > 0}
       <div class="actions">
         <button onclick={clearBatch} class="btn-clear" disabled={isProcessing}>Start Over</button>
-        <button onclick={handleProcess} class="btn-primary" disabled={isProcessing}>
-          {isProcessing ? 'Processing...' : 'Process & Download'}
+        <button onclick={handleProcess} class="btn-primary" disabled={isProcessing || isLoading}>
+          {#if isProcessing}
+            Processing...
+          {:else if isLoading}
+            Loading {loadedCount} of {batch.images.length}...
+          {:else}
+            Process & Download
+          {/if}
         </button>
       </div>
     {/if}
@@ -132,5 +145,9 @@
   }
   .btn-primary:hover {
     background: #010E30;
+  }
+  .btn-primary:disabled {
+    opacity: 0.7;
+    cursor: progress;
   }
 </style>

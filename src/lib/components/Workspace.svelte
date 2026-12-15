@@ -1,6 +1,6 @@
 <script>
   import { file } from "jszip";
-  import { batch } from "../batchState.svelte.js";
+  import { batch, releaseImage } from "../batchState.svelte.js";
   import {
     PRESET_GROUPS,
     getPresetById,
@@ -87,7 +87,7 @@
     }
     if (pId.startsWith("shrink_")) {
       const limits = parseShrinkId(pId);
-      // Native size is unknown until the image's thumbnail has loaded
+      // Native size is unknown until the image has loaded
       const size = img?.nativeWidth
         ? shrinkToFit(
             img.nativeWidth,
@@ -148,8 +148,20 @@
     return "#22c55e";
   });
 
-  let nativeResolution = $state("Calculating...");
-  let nativeAspectRatio = $state("Calculating...");
+  let nativeResolution = $derived(
+    activeImage?.nativeWidth
+      ? `${activeImage.nativeWidth} × ${activeImage.nativeHeight} px`
+      : activeImage?.status === "error"
+        ? "N/A"
+        : "Loading...",
+  );
+  let nativeAspectRatio = $derived(
+    activeImage?.nativeWidth
+      ? getRatioString(activeImage.nativeWidth, activeImage.nativeHeight)
+      : activeImage?.status === "error"
+        ? "N/A"
+        : "Loading...",
+  );
 
   function getGCD(a, b) {
     return b === 0 ? a : getGCD(b, a % b);
@@ -173,24 +185,6 @@
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i];
   }
-
-  $effect(() => {
-    if (activeImage?.objectUrl) {
-      nativeResolution = "Calculating...";
-      nativeAspectRatio = "Calculating...";
-
-      const img = new Image();
-      img.onload = () => {
-        nativeResolution = `${img.width} × ${img.height} px`;
-        const divisor = getGCD(img.width, img.height);
-        nativeAspectRatio = `${img.width / divisor}:${img.height / divisor}`;
-      };
-      img.src = activeImage.objectUrl;
-    } else {
-      nativeResolution = "N/A";
-      nativeAspectRatio = "N/A";
-    }
-  });
 
   $effect(() => {
     batch.images.forEach((img) => {
@@ -300,36 +294,71 @@
     applyGlobalPresetId(`ratio_${selectedRatio}_${w}_${h}`);
   }
 
-  function handleCropComplete(e) {
-    if (batch.images[batch.activeIndex]) {
-      const pixels = e.detail?.pixels || e.pixels;
-      batch.images[batch.activeIndex].cropCoordinates = pixels;
-      triggerEstimation();
+  // The cropper shows a smaller preview, so convert its crop to original pixels
+  function handleCropComplete({ percent, pixels }, img) {
+    if (!img.nativeWidth || !pixels.width || !pixels.height) return;
+    const { nativeWidth, nativeHeight } = img;
+    const aspect = resolvePresetObject(img.presetId, img).aspect;
+
+    // Derive one side from the other so the crop matches the aspect exactly
+    let width = Math.round((percent.width / 100) * nativeWidth);
+    let height = Math.round((percent.height / 100) * nativeHeight);
+    if (nativeWidth >= nativeHeight * aspect) {
+      width = Math.min(nativeWidth, Math.round(height * aspect));
+    } else {
+      height = Math.min(nativeHeight, Math.round(width / aspect));
     }
+    const x = Math.round((percent.x / 100) * nativeWidth);
+    const y = Math.round((percent.y / 100) * nativeHeight);
+
+    img.cropCoordinates = {
+      x: Math.max(0, Math.min(x, nativeWidth - width)),
+      y: Math.max(0, Math.min(y, nativeHeight - height)),
+      width,
+      height,
+    };
   }
 
   $effect(() => {
     activeImage?.cropCoordinates;
+    activeImage?.status;
     currentPreset;
     batch.exportFormat;
     batch.exportQuality;
     triggerEstimation();
   });
 
+  let estimateId = 0;
+
   function triggerEstimation() {
     clearTimeout(debounceTimer);
     isEstimating = true;
+    const id = ++estimateId;
+    const isStale = () => id !== estimateId;
 
     debounceTimer = setTimeout(async () => {
-      if (!activeImage) return;
+      const img = activeImage;
+      if (img?.status === "error") {
+        estimatedKB = 0;
+        isEstimating = false;
+      }
+      // Otherwise this runs again once the image is ready
+      if (img?.status !== "ready") return;
 
-      const blob = await processSingleImage(
-        activeImage,
-        currentPreset,
-        batch.exportFormat,
-        batch.exportQuality,
-      );
+      let blob = null;
+      try {
+        blob = await processSingleImage(
+          img,
+          currentPreset,
+          batch.exportFormat,
+          batch.exportQuality,
+          isStale,
+        );
+      } catch (err) {
+        console.warn("Could not estimate file size:", err);
+      }
 
+      if (isStale()) return; // A newer estimate has replaced this one
       if (blob) estimatedKB = parseFloat((blob.size / 1024).toFixed(2));
       isEstimating = false;
     }, 500);
@@ -339,16 +368,21 @@
     if (!activeImage) return;
     const targetPreset = activeImage.presetId;
     batch.globalPreset = targetPreset;
-    batch.images.forEach((img) => (img.presetId = targetPreset));
+    batch.images.forEach((img) => {
+      if (img.presetId === targetPreset) return; // Keep crops that still fit
+      img.presetId = targetPreset;
+      // A crop made for another shape would come out stretched, so start over
+      img.cropCoordinates = null;
+      img.crop = { x: 0, y: 0 };
+      img.zoom = 1;
+    });
     triggerEstimation();
   }
 
   function removeImage(index, event) {
     event.stopPropagation();
     const removedImg = batch.images[index];
-    if (removedImg?.objectUrl) {
-      URL.revokeObjectURL(removedImg.objectUrl);
-    }
+    if (removedImg) releaseImage(removedImg);
     batch.images.splice(index, 1);
 
     if (batch.images.length === 0) {
@@ -368,20 +402,18 @@
       <h3>Queue ({batch.images.length})</h3>
     </div>
     <div class="thumbnail-list">
-      {#each batch.images as img, i}
+      {#each batch.images as img, i (img.id)}
         <div
           class="thumb-card {i === batch.activeIndex ? 'active' : ''}"
           onclick={() => (batch.activeIndex = i)}
         >
-          <img
-            src={img.objectUrl}
-            alt="Thumbnail {i}"
-            onload={(e) => {
-              const el = /** @type {HTMLImageElement} */ (e.currentTarget);
-              img.nativeWidth = el.naturalWidth;
-              img.nativeHeight = el.naturalHeight;
-            }}
-          />
+          {#if img.thumbUrl}
+            <img src={img.thumbUrl} alt="Thumbnail {i + 1}" />
+          {:else if img.status === "error"}
+            <div class="thumb-placeholder">Can't open</div>
+          {:else}
+            <div class="thumb-placeholder"><div class="spinner"></div></div>
+          {/if}
           <span class="badge">{i + 1}</span>
           <button class="delete-btn" onclick={(e) => removeImage(i, e)}
             >&times;</button
@@ -602,20 +634,33 @@
     </div>
 
     <div class="canvas-container">
-      {#if isShrink}
+      {#if activeImage?.status === "error"}
+        <div class="canvas-message">
+          This file can't be opened. It may be damaged or in a format your
+          browser doesn't support.
+        </div>
+      {:else if !activeImage?.previewUrl}
+        <div class="canvas-message" role="status">
+          <div class="spinner spinner-large"></div>
+          Loading image...
+        </div>
+      {:else if isShrink}
         <img
           class="shrink-preview"
-          src={activeImage?.objectUrl}
+          src={activeImage.previewUrl}
           alt="Full, uncropped preview"
         />
       {:else if activeImage?.crop}
-        <Cropper
-          image={activeImage.objectUrl}
-          bind:crop={activeImage.crop}
-          bind:zoom={activeImage.zoom}
-          aspect={currentPreset?.aspect}
-          oncropcomplete={handleCropComplete}
-        />
+        {#key activeImage.id}
+          {@const img = activeImage}
+          <Cropper
+            image={img.previewUrl}
+            bind:crop={img.crop}
+            bind:zoom={img.zoom}
+            aspect={currentPreset?.aspect}
+            oncropcomplete={(e) => handleCropComplete(e, img)}
+          />
+        {/key}
       {/if}
     </div>
 
@@ -702,6 +747,7 @@
     padding: 16px;
     display: grid;
     grid-template-columns: 1fr 1fr;
+    grid-auto-rows: max-content; /* Scroll instead of overlapping in large batches */
     gap: 8px;
     align-content: start;
   }
@@ -724,6 +770,34 @@
     height: 100%;
     object-fit: cover;
     display: block;
+  }
+  .thumb-placeholder {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.75rem;
+    color: #333333;
+  }
+  .spinner {
+    width: 24px;
+    height: 24px;
+    box-sizing: border-box;
+    border: 3px solid #6cb2e2;
+    border-top-color: transparent;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  .spinner-large {
+    width: 48px;
+    height: 48px;
+    border-width: 4px;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
   }
   .badge {
     position: absolute;
@@ -915,6 +989,19 @@
     position: relative;
     background: #010e30;
     min-height: 250px;
+  }
+  .canvas-message {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    padding: 24px;
+    text-align: center;
+    color: #ffffff;
+    font-size: 0.875rem;
   }
   .shrink-preview {
     position: absolute;

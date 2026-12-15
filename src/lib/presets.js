@@ -46,6 +46,25 @@ export function shrinkToFit(srcWidth, srcHeight, maxWidth, maxHeight) {
 }
 
 /**
+ * Largest centered crop with the given aspect ratio. Matches where the crop
+ * starts in the editor before anyone moves or zooms it.
+ * @param {number} srcWidth
+ * @param {number} srcHeight
+ * @param {number} aspect
+ */
+export function centerCrop(srcWidth, srcHeight, aspect) {
+  const isWider = srcWidth >= srcHeight * aspect;
+  const width = isWider ? Math.max(1, Math.round(srcHeight * aspect)) : srcWidth;
+  const height = isWider ? srcHeight : Math.max(1, Math.round(srcWidth / aspect));
+  return {
+    x: Math.round((srcWidth - width) / 2),
+    y: Math.round((srcHeight - height) / 2),
+    width,
+    height
+  };
+}
+
+/**
  * Parses a shrink_MAXW_MAXH preset ID.
  * @param {string} id
  */

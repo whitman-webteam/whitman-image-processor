@@ -1,4 +1,6 @@
 // src/lib/batchState.svelte.js
+import { startPreparing, stopProcessing } from './imageWorkers.js';
+
 export const batch = $state({
   // Tell TypeScript this array is allowed to hold any object, not "never"
   /** @type {any[]} */
@@ -29,17 +31,73 @@ export function addFiles(fileList) {
     batch.images.push({
       id: crypto.randomUUID(),
       file: file,
-      objectUrl: URL.createObjectURL(file),
+      objectUrl: URL.createObjectURL(file), // Full-size original
+      thumbUrl: null, // Small copies for display, made in the background
+      previewUrl: null,
+      nativeWidth: 0,
+      nativeHeight: 0,
+      status: 'queued', // 'queued' | 'loading' | 'ready' | 'error'
       presetId: batch.globalPreset,
       customWidth: null,
       customHeight: null,
       cropCoordinates: null
     });
   });
+
+  startPreparing(nextToPrepare, finishPreparing);
+}
+
+// The image being viewed goes first, then the rest in order
+function nextToPrepare() {
+  const active = batch.images[batch.activeIndex];
+  const next =
+    active?.status === 'queued' ? active : batch.images.find(img => img.status === 'queued');
+  if (next) next.status = 'loading';
+  return next ?? null;
+}
+
+/**
+ * @param {any} image
+ * @param {any} result
+ */
+async function finishPreparing(image, result) {
+  if (!batch.images.some(img => img.id === image.id)) return; // Removed while loading
+
+  if (result) {
+    image.nativeWidth = result.width;
+    image.nativeHeight = result.height;
+    image.thumbUrl = URL.createObjectURL(result.thumbBlob);
+    image.previewUrl = URL.createObjectURL(result.previewBlob);
+    image.status = 'ready';
+    return;
+  }
+
+  // Background loading failed, so try showing the original directly
+  const el = new Image();
+  el.src = image.objectUrl;
+  try {
+    await el.decode();
+    image.nativeWidth = el.naturalWidth;
+    image.nativeHeight = el.naturalHeight;
+    image.thumbUrl = image.objectUrl;
+    image.previewUrl = image.objectUrl;
+    image.status = 'ready';
+  } catch {
+    image.status = 'error';
+  }
+}
+
+/** @param {any} image */
+export function releaseImage(image) {
+  for (const url of new Set([image.objectUrl, image.thumbUrl, image.previewUrl])) {
+    if (url) URL.revokeObjectURL(url);
+  }
 }
 
 export function clearBatch() {
   // Free up browser memory before clearing the array
-  batch.images.forEach(img => URL.revokeObjectURL(img.objectUrl));
+  batch.images.forEach(releaseImage);
   batch.images = [];
+  batch.activeIndex = 0;
+  stopProcessing();
 }
