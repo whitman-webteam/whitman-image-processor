@@ -1,6 +1,7 @@
 // src/lib/image.worker.js
 // Runs off the main thread so decoding and resizing large photos never freezes the UI.
 import Pica from 'pica';
+import { drawRotated } from './rotate.js';
 
 const pica = Pica();
 
@@ -54,10 +55,10 @@ async function prepare(file) {
 }
 
 /**
- * Crops and resizes the full-size original.
+ * Rotates, crops and resizes the full-size original.
  * @param {any} job
  */
-async function process({ imageId, file, crop, target, mimeType, quality }) {
+async function process({ imageId, file, rotation, crop, target, mimeType, quality }) {
   if (cached?.id !== imageId) {
     cached?.bitmap.close();
     cached = null;
@@ -68,7 +69,7 @@ async function process({ imageId, file, crop, target, mimeType, quality }) {
   const { x, y, width, height } = crop;
   const source = new OffscreenCanvas(width, height);
   const ctx = /** @type {OffscreenCanvasRenderingContext2D} */ (source.getContext('2d'));
-  ctx.drawImage(bitmap, x, y, width, height, 0, 0, width, height);
+  drawRotated(ctx, bitmap, bitmap.width, bitmap.height, rotation, x, y);
 
   const output = new OffscreenCanvas(target.width, target.height);
   await pica.resize(source, output, {

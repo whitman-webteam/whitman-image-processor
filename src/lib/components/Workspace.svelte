@@ -1,6 +1,6 @@
 <script>
   import { file } from "jszip";
-  import { batch, releaseImage } from "../batchState.svelte.js";
+  import { batch, releaseImage, rotateImage } from "../batchState.svelte.js";
   import {
     PRESET_GROUPS,
     getPresetById,
@@ -14,7 +14,7 @@
   let activeImage = $derived(batch.images[batch.activeIndex]);
 
   // --- NEW TOOLBAR STATE ---
-  let selectionMethod = $state("preset"); // 'preset' | 'resolution' | 'ratio' | 'shrink'
+  let selectionMethod = $state("shrink"); // 'preset' | 'resolution' | 'ratio' | 'shrink'
 
   let customWidth = $state(1920);
   let customHeight = $state(1080);
@@ -148,19 +148,26 @@
     return "#22c55e";
   });
 
+  // The info panel describes the original file, so undo any rotation
+  let originalSize = $derived.by(() => {
+    if (!activeImage?.nativeWidth) return null;
+    const { nativeWidth, nativeHeight, rotation } = activeImage;
+    return rotation % 180 === 0
+      ? { width: nativeWidth, height: nativeHeight }
+      : { width: nativeHeight, height: nativeWidth };
+  });
+  let missingSizeText = $derived(
+    activeImage?.status === "error" ? "N/A" : "Loading...",
+  );
   let nativeResolution = $derived(
-    activeImage?.nativeWidth
-      ? `${activeImage.nativeWidth} × ${activeImage.nativeHeight} px`
-      : activeImage?.status === "error"
-        ? "N/A"
-        : "Loading...",
+    originalSize
+      ? `${originalSize.width} × ${originalSize.height} px`
+      : missingSizeText,
   );
   let nativeAspectRatio = $derived(
-    activeImage?.nativeWidth
-      ? getRatioString(activeImage.nativeWidth, activeImage.nativeHeight)
-      : activeImage?.status === "error"
-        ? "N/A"
-        : "Loading...",
+    originalSize
+      ? getRatioString(originalSize.width, originalSize.height)
+      : missingSizeText,
   );
 
   function getGCD(a, b) {
@@ -322,6 +329,7 @@
   $effect(() => {
     activeImage?.cropCoordinates;
     activeImage?.status;
+    activeImage?.rotation;
     currentPreset;
     batch.exportFormat;
     batch.exportQuality;
@@ -463,10 +471,10 @@
             bind:value={selectionMethod}
             onchange={handleMethodChange}
           >
+            <option value="shrink">Shrink (No Crop)</option>
             <option value="preset">Presets</option>
             <option value="resolution">Custom Resolution</option>
             <option value="ratio">Aspect Ratio</option>
-            <option value="shrink">Shrink (No Crop)</option>
           </select>
 
           {#if selectionMethod === "preset"}
@@ -651,7 +659,7 @@
           alt="Full, uncropped preview"
         />
       {:else if activeImage?.crop}
-        {#key activeImage.id}
+        {#key activeImage.previewUrl}
           {@const img = activeImage}
           <Cropper
             image={img.previewUrl}
@@ -661,6 +669,17 @@
             oncropcomplete={(e) => handleCropComplete(e, img)}
           />
         {/key}
+      {/if}
+
+      {#if activeImage?.status === "ready"}
+        <button
+          type="button"
+          class="rotate-btn"
+          onclick={() => rotateImage(activeImage)}
+          title="Rotate this image 90° clockwise"
+        >
+          <span aria-hidden="true">↻</span> Rotate
+        </button>
       {/if}
     </div>
 
@@ -989,6 +1008,28 @@
     position: relative;
     background: #010e30;
     min-height: 250px;
+  }
+  .rotate-btn {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    z-index: 1;
+    padding: 6px 12px;
+    border: 1px solid #6cb2e2;
+    border-radius: 6px;
+    background: #ffffff;
+    color: #002868;
+    font: inherit;
+    font-size: 0.815rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .rotate-btn:hover {
+    background: #eff2f9;
+  }
+  .rotate-btn:focus-visible {
+    outline: 3px solid #ffc627;
+    outline-offset: 2px;
   }
   .canvas-message {
     position: absolute;

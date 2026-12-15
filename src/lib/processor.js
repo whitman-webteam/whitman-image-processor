@@ -3,6 +3,7 @@ import Pica from 'pica';
 import JSZip from 'jszip';
 import { centerCrop, shrinkToFit } from './presets.js';
 import { processInWorker } from './imageWorkers.js';
+import { drawRotated } from './rotate.js';
 
 const pica = Pica();
 const MAX_BYTES = 780 * 1024; // Strict CMS limit
@@ -44,7 +45,7 @@ export async function processSingleImage(imageObj, preset, format, quality, isSt
 
   // Shrink uses the whole image. Images that were never opened in the editor
   // have no crop yet, so they get the same centered crop the editor starts with.
-  const { nativeWidth, nativeHeight } = imageObj;
+  const { nativeWidth, nativeHeight, rotation } = imageObj;
   const { x, y, width, height } = isShrink
     ? { x: 0, y: 0, width: nativeWidth, height: nativeHeight }
     : (imageObj.cropCoordinates ??
@@ -59,6 +60,7 @@ export async function processSingleImage(imageObj, preset, format, quality, isSt
       {
         imageId: imageObj.id,
         file: imageObj.file,
+        rotation,
         crop: { x, y, width, height },
         target: { width: target.width, height: target.height },
         mimeType,
@@ -80,7 +82,7 @@ export async function processSingleImage(imageObj, preset, format, quality, isSt
   cropCanvas.height = height;
   const ctx = cropCanvas.getContext('2d');
   if (!ctx) return null;
-  ctx.drawImage(img, x, y, width, height, 0, 0, width, height);
+  drawRotated(ctx, img, img.naturalWidth, img.naturalHeight, rotation, x, y);
 
   const targetCanvas = document.createElement('canvas');
   targetCanvas.width = target.width;
