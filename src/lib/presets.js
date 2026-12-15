@@ -25,6 +25,35 @@ export const COMMON_RATIOS = {
   '2:3': [{ w: 1200, h: 1800 }, { w: 720, h: 1080 }],
 };
 
+/**
+ * Scales dimensions down to fit within a max width and/or height, keeping the
+ * aspect ratio. Never enlarges. A max of 0 means "no limit" on that side.
+ * @param {number} srcWidth
+ * @param {number} srcHeight
+ * @param {number} maxWidth
+ * @param {number} maxHeight
+ */
+export function shrinkToFit(srcWidth, srcHeight, maxWidth, maxHeight) {
+  const scale = Math.min(
+    1,
+    maxWidth ? maxWidth / srcWidth : 1,
+    maxHeight ? maxHeight / srcHeight : 1
+  );
+  return {
+    width: Math.max(1, Math.round(srcWidth * scale)),
+    height: Math.max(1, Math.round(srcHeight * scale))
+  };
+}
+
+/**
+ * Parses a shrink_MAXW_MAXH preset ID.
+ * @param {string} id
+ */
+export function parseShrinkId(id) {
+  const [, w, h] = id.split('_');
+  return { maxWidth: Number(w) || 0, maxHeight: Number(h) || 0 };
+}
+
 /** @param {string} id */
 export function getPresetById(id) {
   for (const group of Object.values(PRESET_GROUPS)) {

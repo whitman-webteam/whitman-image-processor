@@ -1,6 +1,7 @@
 // src/lib/processor.js
 import Pica from 'pica';
 import JSZip from 'jszip';
+import { shrinkToFit } from './presets.js';
 
 const pica = Pica();
 const MAX_BYTES = 780 * 1024; // Strict CMS limit
@@ -34,7 +35,10 @@ function downloadSingleFile(blob, filename) {
 export async function processSingleImage(imageObj, preset, format, quality) {
   console.log("🛠️ [3] Inside processSingleImage. Crop coords:", imageObj.cropCoordinates);
   
-  if (!imageObj.cropCoordinates) {
+  // Shrink mode uses the whole image, so it doesn't need crop coordinates
+  const isShrink = preset.type === 'shrink';
+
+  if (!isShrink && !imageObj.cropCoordinates) {
     console.warn("⚠️ ABORTING: cropCoordinates is null!");
     return null;
   }
@@ -47,7 +51,13 @@ export async function processSingleImage(imageObj, preset, format, quality) {
   await new Promise(r => img.onload = r);
   console.log("🛠️ [4] Image loaded into memory. Native size:", img.width, "x", img.height);
 
-  const { x, y, width, height } = imageObj.cropCoordinates;
+  const { x, y, width, height } = isShrink
+    ? { x: 0, y: 0, width: img.naturalWidth, height: img.naturalHeight }
+    : imageObj.cropCoordinates;
+
+  const target = isShrink
+    ? shrinkToFit(width, height, preset.maxWidth, preset.maxHeight)
+    : preset;
   
   const cropCanvas = document.createElement('canvas');
   cropCanvas.width = width;
@@ -57,8 +67,8 @@ export async function processSingleImage(imageObj, preset, format, quality) {
   ctx.drawImage(img, x, y, width, height, 0, 0, width, height);
 
   const targetCanvas = document.createElement('canvas');
-  targetCanvas.width = preset.width;
-  targetCanvas.height = preset.height;
+  targetCanvas.width = target.width;
+  targetCanvas.height = target.height;
   
   console.log("🛠️ [5] Resizing with Pica...");
   await pica.resize(cropCanvas, targetCanvas, {

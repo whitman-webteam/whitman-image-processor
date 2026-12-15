@@ -3,13 +3,17 @@
   import Workspace from '$lib/components/Workspace.svelte';
   import { batch, clearBatch } from '$lib/batchState.svelte.js';
   import { downloadBatchZip } from '$lib/processor.js';
-  import { getPresetById } from '$lib/presets.js';
+  import { getPresetById, parseShrinkId } from '$lib/presets.js';
   import { resolve } from '$app/paths';
 
   let isProcessing = $state(false);
 
   // Wrapper to safely decode our new custom and ratio IDs for the processor
   function resolveDynamicPreset(pId) {
+    if (pId?.startsWith('shrink_')) {
+      // Output size depends on each image, so the processor works it out
+      return { id: pId, type: 'shrink', ...parseShrinkId(pId) };
+    }
     if (pId?.startsWith('custom_') || pId?.startsWith('ratio_')) {
       const parts = pId.split('_');
       // custom_W_H or ratio_R_W_H

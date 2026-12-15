@@ -1,20 +1,32 @@
 <script>
   import { file } from "jszip";
   import { batch } from "../batchState.svelte.js";
-  import { PRESET_GROUPS, getPresetById, COMMON_RATIOS } from "../presets.js";
+  import {
+    PRESET_GROUPS,
+    getPresetById,
+    COMMON_RATIOS,
+    parseShrinkId,
+    shrinkToFit,
+  } from "../presets.js";
   import { processSingleImage } from "../processor.js";
   import Cropper from "svelte-easy-crop";
 
   let activeImage = $derived(batch.images[batch.activeIndex]);
 
   // --- NEW TOOLBAR STATE ---
-  let selectionMethod = $state("preset"); // 'preset' | 'resolution' | 'ratio'
+  let selectionMethod = $state("preset"); // 'preset' | 'resolution' | 'ratio' | 'shrink'
 
   let customWidth = $state(1920);
   let customHeight = $state(1080);
 
   let selectedRatio = $state("16:9");
   let selectedRatioRes = $state("1920x1080");
+
+  // Shrink limits. Blank (null) means no limit on that side.
+  /** @type {number | null} */
+  let maxWidth = $state(1440);
+  /** @type {number | null} */
+  let maxHeight = $state(1440);
 
   // Keep UI inputs synced when the user clicks between different images
   $effect(() => {
@@ -29,12 +41,22 @@
       const [, ratio, w, h] = pId.split("_");
       selectedRatio = ratio;
       selectedRatioRes = `${w}x${h}`;
+    } else if (pId?.startsWith("shrink_")) {
+      selectionMethod = "shrink";
+      const limits = parseShrinkId(pId);
+      maxWidth = limits.maxWidth || null;
+      maxHeight = limits.maxHeight || null;
     } else {
       selectionMethod = "preset";
     }
   });
 
-  function resolvePresetObject(pId) {
+  /**
+   * @param {string} pId
+   * @param {any} [img] Needed for shrink, where output size depends on the image
+   * @returns {any}
+   */
+  function resolvePresetObject(pId, img) {
     if (!pId) return getPresetById("story-detail-thumb");
 
     if (pId.startsWith("custom_")) {
@@ -63,6 +85,27 @@
         maxKB: 1000,
       };
     }
+    if (pId.startsWith("shrink_")) {
+      const limits = parseShrinkId(pId);
+      // Native size is unknown until the image's thumbnail has loaded
+      const size = img?.nativeWidth
+        ? shrinkToFit(
+            img.nativeWidth,
+            img.nativeHeight,
+            limits.maxWidth,
+            limits.maxHeight,
+          )
+        : { width: 0, height: 0 };
+      return {
+        id: pId,
+        label: "Shrink",
+        ...limits,
+        ...size,
+        type: "shrink",
+        minKB: 0,
+        maxKB: 1000,
+      };
+    }
 
     return (
       getPresetById(pId) || {
@@ -79,8 +122,12 @@
   }
 
   let currentPreset = $derived(
-    resolvePresetObject(activeImage?.presetId || batch.globalPreset),
+    resolvePresetObject(
+      activeImage?.presetId || batch.globalPreset,
+      activeImage,
+    ),
   );
+  let isShrink = $derived(currentPreset?.type === "shrink");
 
   // Size Estimation State
   let estimatedKB = $state(0);
@@ -176,11 +223,12 @@
   }
 
   function getFinalFilename(img) {
-    const preset = resolvePresetObject(img.presetId || batch.globalPreset);
+    const preset = resolvePresetObject(img.presetId || batch.globalPreset, img);
     let name = img.baseFilename || "image";
 
     if (includeDate) name = `${todayString}-${name}`;
-    if (includeResolution) name = `${name}-${preset.width}x${preset.height}`;
+    if (includeResolution && preset.width)
+      name = `${name}-${preset.width}x${preset.height}`;
 
     const extRaw = batch.exportFormat.split("/")[1] || "webp";
     const finalExt = extRaw === "jpeg" ? "jpg" : extRaw;
@@ -224,7 +272,15 @@
     } else if (selectionMethod === "ratio") {
       const [w, h] = selectedRatioRes.split("x");
       applyGlobalPresetId(`ratio_${selectedRatio}_${w}_${h}`);
+    } else if (selectionMethod === "shrink") {
+      handleShrinkChange();
     }
+  }
+
+  function handleShrinkChange() {
+    const w = Math.max(0, Math.round(maxWidth || 0));
+    const h = Math.max(0, Math.round(maxHeight || 0));
+    applyGlobalPresetId(`shrink_${w}_${h}`);
   }
 
   function handleCustomResChange() {
@@ -317,7 +373,15 @@
           class="thumb-card {i === batch.activeIndex ? 'active' : ''}"
           onclick={() => (batch.activeIndex = i)}
         >
-          <img src={img.objectUrl} alt="Thumbnail {i}" />
+          <img
+            src={img.objectUrl}
+            alt="Thumbnail {i}"
+            onload={(e) => {
+              const el = /** @type {HTMLImageElement} */ (e.currentTarget);
+              img.nativeWidth = el.naturalWidth;
+              img.nativeHeight = el.naturalHeight;
+            }}
+          />
           <span class="badge">{i + 1}</span>
           <button class="delete-btn" onclick={(e) => removeImage(i, e)}
             >&times;</button
@@ -370,6 +434,7 @@
             <option value="preset">Presets</option>
             <option value="resolution">Custom Resolution</option>
             <option value="ratio">Aspect Ratio</option>
+            <option value="shrink">Shrink (No Crop)</option>
           </select>
 
           {#if selectionMethod === "preset"}
@@ -419,6 +484,30 @@
                 <option value="{res.w}x{res.h}">{res.w} × {res.h} px</option>
               {/each}
             </select>
+          {:else if selectionMethod === "shrink"}
+            <div class="custom-res-inputs">
+              <label for="max-width">Max width</label>
+              <input
+                id="max-width"
+                type="number"
+                bind:value={maxWidth}
+                onchange={handleShrinkChange}
+                min="1"
+                placeholder="Any"
+                title="Pixels. Leave blank for no limit."
+              />
+              <label for="max-height">Max height</label>
+              <input
+                id="max-height"
+                type="number"
+                bind:value={maxHeight}
+                onchange={handleShrinkChange}
+                min="1"
+                placeholder="Any"
+                title="Pixels. Leave blank for no limit."
+              />
+              <span>px</span>
+            </div>
           {/if}
 
           <button
@@ -459,35 +548,39 @@
         />
       </div>
 
-      <div class="control-group">
-        <label for="zoom">Zoom:</label>
-        {#if activeImage?.zoom !== undefined}
-          <input
-            id="zoom"
-            type="range"
-            min="1"
-            max="3"
-            step="0.1"
-            bind:value={activeImage.zoom}
-          />
-        {:else}
-          <input
-            id="zoom"
-            type="range"
-            min="1"
-            max="3"
-            step="0.1"
-            value="1"
-            disabled
-          />
-        {/if}
-      </div>
+      {#if !isShrink}
+        <div class="control-group">
+          <label for="zoom">Zoom:</label>
+          {#if activeImage?.zoom !== undefined}
+            <input
+              id="zoom"
+              type="range"
+              min="1"
+              max="3"
+              step="0.1"
+              bind:value={activeImage.zoom}
+            />
+          {:else}
+            <input
+              id="zoom"
+              type="range"
+              min="1"
+              max="3"
+              step="0.1"
+              value="1"
+              disabled
+            />
+          {/if}
+        </div>
+      {/if}
     </header>
 
     <div class="indicator-bar">
       <!-- Aspect Ratio Pill -->
       <div class="indicator-pill aspect-pill">
-        Ratio: {getRatioString(currentPreset?.width, currentPreset?.height)}
+        Ratio: {isShrink
+          ? getRatioString(activeImage?.nativeWidth, activeImage?.nativeHeight)
+          : getRatioString(currentPreset?.width, currentPreset?.height)}
       </div>
 
       <!-- File Size Pill -->
@@ -498,13 +591,24 @@
       <span class="indicator-text">
         {#if selectionMethod === "preset"}
           Optimal: {currentPreset?.minKB}-{currentPreset?.maxKB} KB |
+        {:else if isShrink && currentPreset.width}
+          Output: {currentPreset.width} × {currentPreset.height} px
+          {#if currentPreset.width === activeImage?.nativeWidth && currentPreset.height === activeImage?.nativeHeight}
+            (original size)
+          {/if} |
         {/if}
         CMS Max: 780 KB
       </span>
     </div>
 
     <div class="canvas-container">
-      {#if activeImage?.crop}
+      {#if isShrink}
+        <img
+          class="shrink-preview"
+          src={activeImage?.objectUrl}
+          alt="Full, uncropped preview"
+        />
+      {:else if activeImage?.crop}
         <Cropper
           image={activeImage.objectUrl}
           bind:crop={activeImage.crop}
@@ -811,6 +915,13 @@
     position: relative;
     background: #010e30;
     min-height: 250px;
+  }
+  .shrink-preview {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
   }
 
   /* Naming Pane */
