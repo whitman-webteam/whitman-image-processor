@@ -199,7 +199,7 @@
   }
 
   .intro {
-    background: #002868 url('$lib/assets/header-lines.svg') top center / cover;
+    background: #002868 url('$lib/assets/header-lines.svg') center / auto repeat;
     color: #ffffff;
   }
   .intro-inner {
