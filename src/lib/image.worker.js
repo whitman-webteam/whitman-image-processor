@@ -6,7 +6,6 @@ import { drawRotated } from './rotate.js';
 const pica = Pica();
 
 const THUMB_MIN_SIDE = 240; // Sidebar thumbnails (sharp on high-DPI screens)
-const PREVIEW_MAX_SIDE = 2048; // Editor preview
 
 // Keep the most recently processed image decoded, so adjusting the crop or
 // quality doesn't decode the original again.
@@ -32,12 +31,13 @@ function drawScaled(source, width, height) {
 /**
  * Makes the small display copies. These are never used for export.
  * @param {File} file
+ * @param {number} previewMaxSide
  */
-async function prepare(file) {
+async function prepare(file, previewMaxSide) {
   const bitmap = await createImageBitmap(file);
   const { width, height } = bitmap;
 
-  const previewScale = Math.min(1, PREVIEW_MAX_SIDE / Math.max(width, height));
+  const previewScale = Math.min(1, previewMaxSide / Math.max(width, height));
   const preview = drawScaled(bitmap, width * previewScale, height * previewScale);
   bitmap.close();
 
@@ -86,7 +86,10 @@ async function process({ imageId, file, rotation, crop, target, mimeType, qualit
 
 self.onmessage = async ({ data }) => {
   try {
-    const result = data.task === 'prepare' ? await prepare(data.file) : await process(data);
+    const result =
+      data.task === 'prepare'
+        ? await prepare(data.file, data.previewMaxSide)
+        : await process(data);
     self.postMessage({ result });
   } catch (err) {
     self.postMessage({ error: String(err) });

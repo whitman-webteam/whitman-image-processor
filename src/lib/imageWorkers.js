@@ -27,6 +27,12 @@ export const MAX_WORKERS = Math.min(3, Math.max(1, Math.floor((navigator.hardwar
 
 // --- Thumbnails and previews ---
 
+// Big enough to look sharp in the editor on this screen
+export const PREVIEW_MAX_SIDE = Math.min(
+  3072,
+  Math.max(2048, Math.max(screen.width, screen.height) * devicePixelRatio)
+);
+
 let preparing = 0;
 
 /**
@@ -54,7 +60,11 @@ async function prepareUntilEmpty(image, getNext, onDone) {
     let result = null;
     try {
       runner ??= createRunner();
-      result = await runner.run({ task: 'prepare', file: image.file });
+      result = await runner.run({
+        task: 'prepare',
+        file: image.file,
+        previewMaxSide: PREVIEW_MAX_SIDE
+      });
     } catch (err) {
       console.warn(`Could not prepare ${image.file.name} in the background:`, err);
       runner?.stop(); // A worker that failed may not respond again, so start fresh

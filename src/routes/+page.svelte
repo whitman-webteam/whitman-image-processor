@@ -81,49 +81,51 @@
   }
 </script>
 
-<header class="site-header">
-  <div class="header-inner">
-    <div class="brand">
-      <img src={resolve('/whitman-college.svg')} alt="Whitman College" class="header-logo" />
-      <h1>CMS Image Processor</h1>
-    </div>
-
-    {#if batch.images.length > 0}
-      <div class="actions">
-        <button onclick={clearBatch} class="btn-clear" disabled={isProcessing}>Start Over</button>
-        <button onclick={handleProcess} class="btn-primary" disabled={isProcessing || isLoading}>
-          {#if isProcessing}
-            Processing...
-          {:else if isLoading}
-            Loading {loadedCount} of {batch.images.length}...
-          {:else}
-            Process & Download
-          {/if}
-        </button>
+<div class="page" class:editing={batch.images.length > 0}>
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <img src={resolve('/whitman-college.svg')} alt="Whitman College" class="header-logo" />
+        <h1>CMS Image Processor</h1>
       </div>
-    {/if}
-  </div>
-</header>
 
-{#if batch.images.length === 0}
-  <section class="intro">
-    <div class="intro-inner">
-      <h2>Prepare Images for the Web</h2>
-      <p>
-        Shrink, crop, rotate and convert up to 100 images at once, then download them ready for
-        the CMS.
-      </p>
+      {#if batch.images.length > 0}
+        <div class="actions">
+          <button onclick={clearBatch} class="btn-clear" disabled={isProcessing}>Start Over</button>
+          <button onclick={handleProcess} class="btn-primary" disabled={isProcessing || isLoading}>
+            {#if isProcessing}
+              Processing...
+            {:else if isLoading}
+              Loading {loadedCount} of {batch.images.length}...
+            {:else}
+              Process & Download
+            {/if}
+          </button>
+        </div>
+      {/if}
     </div>
-  </section>
-{/if}
+  </header>
 
-<main class="container">
   {#if batch.images.length === 0}
-    <Dropzone />
-  {:else}
-    <Workspace />
+    <section class="intro">
+      <div class="intro-inner">
+        <h2>Prepare Images for the Web</h2>
+        <p>
+          Shrink, crop, rotate and convert up to 100 images at once, then download them ready for
+          the CMS.
+        </p>
+      </div>
+    </section>
   {/if}
-</main>
+
+  <main class="container">
+    {#if batch.images.length === 0}
+      <Dropzone />
+    {:else}
+      <Workspace />
+    {/if}
+  </main>
+</div>
 
 {#if isProcessing}
   <ProgressDialog
@@ -167,6 +169,27 @@
     margin: 0 auto;
     padding: 24px;
   }
+
+  /* While editing, fill the window so the image gets as much room as possible */
+  .editing {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+  }
+  .editing .header-inner,
+  .editing .container {
+    max-width: none;
+    padding-inline: 16px;
+  }
+  .editing .container {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    padding-block: 16px;
+  }
+
   .header-inner {
     display: flex;
     flex-wrap: wrap;

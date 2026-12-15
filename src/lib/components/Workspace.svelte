@@ -9,6 +9,7 @@
     shrinkToFit,
   } from "../presets.js";
   import { processSingleImage } from "../processor.js";
+  import { PREVIEW_MAX_SIDE } from "../imageWorkers.js";
   import Cropper from "svelte-easy-crop";
   import { prefersReducedMotion } from "svelte/motion";
   import { slide } from "svelte/transition";
@@ -340,6 +341,56 @@
     triggerEstimation();
   });
 
+  /** @type {HTMLDivElement | undefined} */
+  let canvasEl = $state();
+
+  // Crop positions are stored in screen pixels, so when the image area changes
+  // size they have to scale with the image to stay on the same spot.
+  $effect(() => {
+    if (!canvasEl) return;
+    let lastWidth = 0;
+    let lastHeight = 0;
+
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (!width || !height) return;
+      if (lastWidth) {
+        // The cropper only measures its space when the window resizes
+        window.dispatchEvent(new Event("resize"));
+
+        for (const img of batch.images) {
+          if (!img.crop || !img.nativeWidth) continue;
+          const ratio =
+            getDisplayScale(img, width, height) /
+            getDisplayScale(img, lastWidth, lastHeight);
+          if (ratio !== 1) {
+            img.crop = { x: img.crop.x * ratio, y: img.crop.y * ratio };
+          }
+        }
+      }
+      lastWidth = width;
+      lastHeight = height;
+    });
+    observer.observe(canvasEl);
+    return () => observer.disconnect();
+  });
+
+  // How large the cropper shows a preview: shrunk to fit, but never enlarged
+  function getDisplayScale(img, width, height) {
+    const isOriginal = img.previewUrl === img.objectUrl;
+    const previewScale = isOriginal
+      ? 1
+      : Math.min(
+          1,
+          PREVIEW_MAX_SIDE / Math.max(img.nativeWidth, img.nativeHeight),
+        );
+    return Math.min(
+      1,
+      width / (img.nativeWidth * previewScale),
+      height / (img.nativeHeight * previewScale),
+    );
+  }
+
   let estimateId = 0;
 
   function triggerEstimation() {
@@ -577,7 +628,7 @@
         </select>
       </div>
 
-      <div class="control-group">
+      <div class="control-group quality-group">
         <label for="quality"
           >Quality: {Math.round(batch.exportQuality * 100)}%</label
         >
@@ -591,32 +642,6 @@
           oninput={triggerEstimation}
         />
       </div>
-
-      {#if !isShrink}
-        <div class="control-group">
-          <label for="zoom">Zoom:</label>
-          {#if activeImage?.zoom !== undefined}
-            <input
-              id="zoom"
-              type="range"
-              min="1"
-              max="3"
-              step="0.1"
-              bind:value={activeImage.zoom}
-            />
-          {:else}
-            <input
-              id="zoom"
-              type="range"
-              min="1"
-              max="3"
-              step="0.1"
-              value="1"
-              disabled
-            />
-          {/if}
-        </div>
-      {/if}
     </header>
 
     <div class="indicator-bar">
@@ -650,7 +675,7 @@
       </span>
     </div>
 
-    <div class="canvas-container">
+    <div class="canvas-container" bind:this={canvasEl}>
       {#if activeImage?.status === "error"}
         <div class="canvas-message">
           This file can't be opened. It may be damaged or in a format your
@@ -681,18 +706,32 @@
       {/if}
 
       {#if activeImage?.status === "ready"}
-        <button
-          type="button"
-          class="rotate-btn"
-          onclick={() => rotateImage(activeImage)}
-          title="Rotate this image 90° clockwise"
-        >
-          <span aria-hidden="true">↻</span> Rotate
-        </button>
+        <div class="image-controls">
+          {#if !isShrink && activeImage.zoom !== undefined}
+            <div class="zoom-control">
+              <label for="zoom">Zoom</label>
+              <input
+                id="zoom"
+                type="range"
+                min="1"
+                max="3"
+                step="0.1"
+                bind:value={activeImage.zoom}
+              />
+            </div>
+          {/if}
+          <button
+            type="button"
+            class="rotate-btn"
+            onclick={() => rotateImage(activeImage)}
+            title="Rotate this image 90° clockwise"
+          >
+            <span aria-hidden="true">↻</span> Rotate
+          </button>
+        </div>
       {/if}
 
-      <!-- Covers the image instead of squeezing it, because the cropper only
-           measures its space again when the window resizes -->
+      <!-- Covers the image instead of squeezing it, so the image stays put -->
       {#if showNamingList}
         <div
           id="naming-list"
@@ -780,8 +819,8 @@
   /* Base Workspace Styles */
   .workspace {
     display: flex;
-    height: 85vh;
-    min-height: 700px;
+    height: 100%;
+    min-height: 520px;
     background: #ffffff;
     border: 1px solid #6cb2e2;
     border-radius: 12px;
@@ -944,15 +983,16 @@
   /* Editor & Toolbar */
   .editor {
     flex: 1;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     overflow: hidden;
   }
   .toolbar {
-    padding: 16px;
+    padding: 12px 16px;
     border-bottom: 1px solid #6cb2e2;
     display: flex;
-    gap: 24px;
+    gap: 12px 16px;
     background: #ffffff;
     flex-wrap: wrap;
     flex-shrink: 0;
@@ -966,6 +1006,15 @@
     font-size: 0.75rem;
     font-weight: 600;
     color: #002868;
+  }
+
+  .quality-group {
+    flex: 1 1 110px;
+    max-width: 160px;
+  }
+  .quality-group input {
+    box-sizing: border-box;
+    width: 100%;
   }
 
   /* Flex Utils */
@@ -1059,11 +1108,32 @@
     background: #010e30;
     min-height: 250px;
   }
-  .rotate-btn {
+  .image-controls {
     position: absolute;
     top: 12px;
     right: 12px;
     z-index: 1;
+    display: flex;
+    gap: 8px;
+  }
+  .zoom-control {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 12px;
+    border: 1px solid #6cb2e2;
+    border-radius: 6px;
+    background: #ffffff;
+    color: #002868;
+    font-size: 0.815rem;
+    font-weight: 600;
+  }
+  .zoom-control input {
+    width: 120px;
+    padding: 0;
+    border: none;
+  }
+  .rotate-btn {
     padding: 6px 12px;
     border: 1px solid #6cb2e2;
     border-radius: 6px;
