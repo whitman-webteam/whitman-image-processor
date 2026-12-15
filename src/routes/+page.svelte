@@ -1,6 +1,7 @@
 <script>
   import Dropzone from '$lib/components/Dropzone.svelte';
   import Workspace from '$lib/components/Workspace.svelte';
+  import ProgressDialog from '$lib/components/ProgressDialog.svelte';
   import OversizeDialog from '$lib/components/OversizeDialog.svelte';
   import { batch, clearBatch } from '$lib/batchState.svelte.js';
   import { processBatch, downloadFiles } from '$lib/processor.js';
@@ -8,6 +9,10 @@
   import { resolve } from '$app/paths';
 
   let isProcessing = $state(false);
+  let processedCount = $state(0);
+  let processingTotal = $state(0);
+  /** @type {symbol | null} */
+  let currentRun = null; // Cleared or replaced when a run is cancelled
   let loadedCount = $derived(
     batch.images.filter((img) => img.status === 'ready' || img.status === 'error').length
   );
@@ -36,22 +41,37 @@
   );
 
   async function handleProcess() {
+    const images = [...batch.images]; // Copy, so the batch can't change partway through
+    processedCount = 0;
+    processingTotal = images.length;
     isProcessing = true;
+    const run = (currentRun = Symbol());
+    const isCancelled = () => currentRun !== run;
     try {
       const files = await processBatch(
-        [...batch.images], // Copy, so removing an image mid-export can't skip others
+        images,
         batch.exportFormat,
         batch.exportQuality,
-        resolveDynamicPreset // Pass our wrapper instead
+        resolveDynamicPreset, // Pass our wrapper instead
+        (done) => {
+          if (!isCancelled()) processedCount = done;
+        },
+        isCancelled
       );
+      if (isCancelled()) return;
       if (files.some((file) => file.blob.size > CMS_MAX_KB * 1024)) {
         processedFiles = files; // Opens the warning, which decides what happens next
       } else {
         await downloadFiles(files);
       }
     } finally {
-      isProcessing = false;
+      if (!isCancelled()) isProcessing = false;
     }
+  }
+
+  function cancelProcessing() {
+    currentRun = null;
+    isProcessing = false;
   }
 
   function downloadAnyway() {
@@ -92,6 +112,14 @@
     <Workspace />
   {/if}
 </main>
+
+{#if isProcessing}
+  <ProgressDialog
+    done={processedCount}
+    total={processingTotal}
+    onCancel={cancelProcessing}
+  />
+{/if}
 
 {#if oversizeFiles.length > 0}
   <OversizeDialog

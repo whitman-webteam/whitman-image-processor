@@ -68,10 +68,13 @@ async function process({ imageId, file, rotation, crop, target, mimeType, qualit
 
   const { x, y, width, height } = crop;
   const source = new OffscreenCanvas(width, height);
-  const ctx = /** @type {OffscreenCanvasRenderingContext2D} */ (source.getContext('2d'));
+  // The resizer reads these pixels back, which is slow from the graphics card
+  const readBack = { willReadFrequently: true };
+  const ctx = /** @type {OffscreenCanvasRenderingContext2D} */ (source.getContext('2d', readBack));
   drawRotated(ctx, bitmap, bitmap.width, bitmap.height, rotation, x, y);
 
   const output = new OffscreenCanvas(target.width, target.height);
+  output.getContext('2d', readBack);
   await pica.resize(source, output, {
     unsharpAmount: 80,
     unsharpRadius: 0.6,
