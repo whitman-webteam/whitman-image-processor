@@ -10,6 +10,8 @@
   } from "../presets.js";
   import { processSingleImage } from "../processor.js";
   import Cropper from "svelte-easy-crop";
+  import { prefersReducedMotion } from "svelte/motion";
+  import { slide } from "svelte/transition";
 
   let activeImage = $derived(batch.images[batch.activeIndex]);
 
@@ -138,6 +140,8 @@
   // File Naming State
   let includeDate = $state(false);
   let includeResolution = $state(true);
+  let isNamingExpanded = $state(false);
+  let showNamingList = $derived(isNamingExpanded && batch.images.length > 1);
   const todayString = new Date().toISOString().split("T")[0];
 
   let indicatorColor = $derived(() => {
@@ -686,52 +690,88 @@
           <span aria-hidden="true">↻</span> Rotate
         </button>
       {/if}
+
+      <!-- Covers the image instead of squeezing it, because the cropper only
+           measures its space again when the window resizes -->
+      {#if showNamingList}
+        <div
+          id="naming-list"
+          class="naming-list"
+          transition:slide={{ duration: prefersReducedMotion.current ? 0 : 200 }}
+          onintroend={(e) =>
+            e.currentTarget
+              .querySelector(".active-row")
+              ?.scrollIntoView({ block: "nearest" })}
+        >
+          <table class="naming-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Original Filename</th>
+                <th>Base Filename (Editable)</th>
+                <th>Final Output Preview</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each batch.images as img, i}
+                <tr class={i === batch.activeIndex ? "active-row" : ""}>
+                  <td class="col-index">{i + 1}</td>
+                  <td class="col-original" title={img.file?.name}
+                    >{img.file?.name}</td
+                  >
+                  <td class="col-input">
+                    <input
+                      type="text"
+                      value={img.baseFilename || ""}
+                      oninput={(e) => handleFilenameInput(e, img)}
+                      class="filename-input"
+                    />
+                  </td>
+                  <td class="col-preview">{getFinalFilename(img)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
     </div>
 
-    <div class="naming-pane">
-      <header class="naming-header">
-        <h4>Batch File Renaming</h4>
-        <div class="naming-toggles">
-          <label class="toggle-label"
-            ><input type="checkbox" bind:checked={includeDate} /> Prepend Date</label
-          >
-          <label class="toggle-label"
-            ><input type="checkbox" bind:checked={includeResolution} /> Append Resolution</label
-          >
-        </div>
-      </header>
+    <div class="naming-bar">
+      <label class="current-label" for="current-filename">Filename</label>
+      <input
+        id="current-filename"
+        type="text"
+        value={activeImage?.baseFilename || ""}
+        oninput={(e) => handleFilenameInput(e, activeImage)}
+        class="filename-input current-input"
+      />
+      {#if activeImage}
+        {@const finalName = getFinalFilename(activeImage)}
+        <span class="current-preview" title={finalName}>→ {finalName}</span>
+      {/if}
 
-      <div class="naming-list">
-        <table class="naming-table">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Original Filename</th>
-              <th>Base Filename (Editable)</th>
-              <th>Final Output Preview</th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each batch.images as img, i}
-              <tr class={i === batch.activeIndex ? "active-row" : ""}>
-                <td class="col-index">{i + 1}</td>
-                <td class="col-original" title={img.file?.name}
-                  >{img.file?.name}</td
-                >
-                <td class="col-input">
-                  <input
-                    type="text"
-                    value={img.baseFilename || ""}
-                    oninput={(e) => handleFilenameInput(e, img)}
-                    class="filename-input"
-                  />
-                </td>
-                <td class="col-preview">{getFinalFilename(img)}</td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
+      <div class="naming-toggles">
+        <label class="toggle-label" title="Applies to every file"
+          ><input type="checkbox" bind:checked={includeDate} /> Prepend Date</label
+        >
+        <label class="toggle-label" title="Applies to every file"
+          ><input type="checkbox" bind:checked={includeResolution} /> Append Resolution</label
+        >
       </div>
+
+      {#if batch.images.length > 1}
+        <button
+          type="button"
+          class="naming-expand-btn"
+          aria-expanded={showNamingList}
+          aria-controls="naming-list"
+          onclick={() => (isNamingExpanded = !isNamingExpanded)}
+        >
+          {showNamingList ? "Hide List" : `Show All ${batch.images.length}`}
+          <span class="chevron" class:open={showNamingList} aria-hidden="true"
+          ></span>
+        </button>
+      {/if}
     </div>
   </main>
 </div>
@@ -1062,27 +1102,68 @@
     object-fit: contain;
   }
 
-  /* Naming Pane */
-  .naming-pane {
-    height: 220px;
+  /* File naming: one row for the current file, plus a list that slides up */
+  .naming-bar {
     flex-shrink: 0;
-    background: #eff2f9;
-    border-top: 1px solid #6cb2e2;
     display: flex;
-    flex-direction: column;
-  }
-  .naming-header {
-    display: flex;
-    justify-content: space-between;
     align-items: center;
-    padding: 12px 16px;
-    border-bottom: 1px solid #6cb2e2;
+    gap: 12px;
+    padding: 8px 16px;
     background: #ffffff;
+    border-top: 1px solid #6cb2e2;
   }
-  .naming-header h4 {
-    margin: 0;
-    font-size: 0.875rem;
+  .current-label {
+    font-size: 0.75rem;
+    font-weight: 600;
     color: #002868;
+  }
+  .current-input {
+    flex: 1 1 160px;
+    min-width: 100px;
+    max-width: 360px;
+  }
+  .current-preview {
+    flex: 1 1 200px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: monospace;
+    font-size: 0.815rem;
+    font-weight: 600;
+    color: #002868;
+  }
+  .naming-expand-btn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border: 1px solid #002868;
+    border-radius: 6px;
+    background: #ffffff;
+    color: #002868;
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .naming-expand-btn:hover {
+    background: #eff2f9;
+  }
+  .naming-expand-btn:focus-visible {
+    outline: 3px solid #ffc627;
+    outline-offset: 2px;
+  }
+  .chevron {
+    width: 6px;
+    height: 6px;
+    border: solid currentColor;
+    border-width: 2px 0 0 2px;
+    transform: translateY(2px) rotate(45deg);
+  }
+  .chevron.open {
+    transform: translateY(-2px) rotate(225deg);
   }
   .naming-toggles {
     display: flex;
@@ -1094,12 +1175,18 @@
     gap: 6px;
     font-size: 0.815rem;
     color: #333333;
+    white-space: nowrap;
     cursor: pointer;
   }
   .naming-list {
-    flex: 1;
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 2; /* Above the Rotate button */
+    max-height: 100%;
     overflow-y: auto;
-    padding: 0;
+    background: #eff2f9;
   }
   .naming-table {
     width: 100%;
@@ -1143,6 +1230,7 @@
     width: 40%;
   }
   .filename-input {
+    box-sizing: border-box;
     width: 100%;
     padding: 6px 8px;
     border: 1px solid #6cb2e2;
