@@ -519,7 +519,7 @@
     <header class="toolbar">
       <!-- DYNAMIC RESOLUTION PICKER -->
       <div class="control-group">
-        <label for="method">CMS Target:</label>
+        <label for="method">Mode:</label>
         <div class="flex-row flex-center">
           <select
             id="method"
