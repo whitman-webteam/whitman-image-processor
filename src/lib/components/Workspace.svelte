@@ -534,15 +534,20 @@
 
           {#if selectionMethod === "preset"}
             <select
+              class="preset-select"
               value={currentPreset?.id}
               onchange={(e) => applyGlobalPresetId(e.target.value)}
             >
-              {#each Object.entries(PRESET_GROUPS) as [groupName, presets]}
-                <optgroup label={groupName}>
-                  {#each presets as preset}
-                    <option value={preset.id}
-                      >{preset.label} ({preset.width}x{preset.height})</option
-                    >
+              {#each Object.entries(PRESET_GROUPS) as [heading, items]}
+                <optgroup label={heading}>
+                  {#each Object.entries(items) as [itemName, presets]}
+                    {#each presets as preset}
+                      <option value={preset.id}>
+                        {preset.label === itemName
+                          ? itemName
+                          : `${itemName}: ${preset.label}`} ({preset.width}x{preset.height})
+                      </option>
+                    {/each}
                   {/each}
                 </optgroup>
               {/each}
@@ -1008,6 +1013,10 @@
     color: #002868;
   }
 
+  .preset-select {
+    max-width: 270px; /* Keeps the toolbar on one row. The open list shows full names */
+    text-overflow: ellipsis;
+  }
   .quality-group {
     flex: 1 1 110px;
     max-width: 160px;
